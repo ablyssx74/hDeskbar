@@ -37,7 +37,7 @@ int FlattenVersion(const char* text)
 	while (*d != '\0' && !g_ascii_isdigit(*d))
 		d++;
 	sscanf(d, "%d.%d.%d", &a, &b, &c);
-	return a * 10000 + b * 100 + c;
+	return a * 1000000 + b * 1000 + c;
 }
 
 // A desktop notification. done is told whether a notification server took it (there may be none, and then a window says it).
