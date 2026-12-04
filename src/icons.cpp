@@ -33,6 +33,28 @@ namespace {
 
 static std::string gIconThemeOverride;
 
+// The freedesktop themes hDesktop writes for the icon theme chosen in its settings.
+static const char* const kMadeThemePrefix = "hDesktop-";
+
+// The theme hDesktop wrote for the icon theme chosen in its settings; empty when "My icons" is chosen there. (hDesktop may
+// show it without switching the desktop to it, so its settings are read.)
+static std::string HDesktopThemeName() {
+    const std::string settings = std::string(g_get_user_config_dir()) + "/hdesktop/settings.ini";
+    GKeyFile* file = g_key_file_new();
+    std::string name;
+    if (g_key_file_load_from_file(file, settings.c_str(), G_KEY_FILE_NONE, nullptr)) {
+        if (char* value = g_key_file_get_string(file, "Dock", "snake_icon_theme", nullptr)) {
+            name = value;
+            g_free(value);
+        }
+    }
+    g_key_file_free(file);
+    if (name.empty()) return name;
+    std::string made = kMadeThemePrefix;
+    for (char c : name) made += (g_ascii_isalnum(c) || c == '.' || c == '-') ? c : '_';
+    return made;
+}
+
 // Tiny, forgiving INI reader: KDE's kdeglobals uses syntax GKeyFile rejects.
 static std::map<std::string, std::map<std::string, std::string>> ReadIni(const std::string& path) {
     std::map<std::string, std::map<std::string, std::string>> result;
@@ -199,6 +221,8 @@ private:
     std::string DetectThemeName() {
         if (const char* env = g_getenv("HDESKTOP_ICON_THEME")) return env;
         if (!gIconThemeOverride.empty()) return gIconThemeOverride;
+        const std::string hdesktop = HDesktopThemeName();
+        if (!hdesktop.empty() && GetTheme(hdesktop).valid) return hdesktop;
 
         std::string configHome = g_get_user_config_dir();
         auto fromKde = [&]() -> std::string {
@@ -369,7 +393,8 @@ private:
             if (d == nullptr) continue;
             std::vector<std::string> themes;
             while (struct dirent* e = readdir(d)) {
-                if (e->d_name[0] != '.' && !seen.count(e->d_name)) themes.push_back(e->d_name);
+                if (e->d_name[0] != '.' && !seen.count(e->d_name)
+                    && strncmp(e->d_name, kMadeThemePrefix, strlen(kMadeThemePrefix)) != 0) themes.push_back(e->d_name);
             }
             closedir(d);
             for (const auto& name : themes) {
@@ -463,10 +488,26 @@ bool IconTheme::LoadWithPixbuf(cairo_t* cr, const std::string& path, int pxSize)
     return true;
 }
 
+std::unique_ptr<IconTheme> gTheme;
+std::map<std::string, IconRef> gIcons;		// the pictures, kept for next time
+
 IconTheme* Theme()
 {
-	static IconTheme* theme = new IconTheme();
-	return theme;
+	if (!gTheme)
+		gTheme = std::make_unique<IconTheme>();
+	return gTheme.get();
+}
+
+// What there is to see of the theme in use: its name, and when it was written (hDesktop writes a theme anew under one name).
+std::string ThemeSignature()
+{
+	const std::string name = IconTheme().ThemeName();
+	struct stat info;
+	const std::string index = std::string(g_get_user_data_dir()) + "/icons/" + name + "/index.theme";
+	long long written = 0;
+	if (stat(index.c_str(), &info) == 0)
+		written = static_cast<long long>(info.st_mtim.tv_sec) * 1000 + info.st_mtim.tv_nsec / 1000000;
+	return name + "|" + std::to_string(written);
 }
 
 }	// namespace
@@ -480,7 +521,7 @@ IconRef MakeIconRef(cairo_surface_t* surface)
 
 IconRef CachedIcon(const std::string& name, int px, const std::string& extraDir)
 {
-	static std::map<std::string, IconRef> cache;
+	std::map<std::string, IconRef>& cache = gIcons;
 	if (name.empty() || px <= 0)
 		return nullptr;
 	px = static_cast<int>(std::lround(px * RenderScale()));		// (the drawing scales it back down to the logical size)
@@ -491,4 +532,30 @@ IconRef CachedIcon(const std::string& name, int px, const std::string& extraDir)
 	IconRef ref = MakeIconRef(Theme()->Load(name, px, extraDir));
 	cache[key] = ref;
 	return ref;
+}
+
+bool FollowIconTheme()
+{
+	// (the settings files that name a theme: nothing is read again until one of them changes)
+	static std::string sFiles, sSeen;
+	std::string files;
+	for (const char* name : {"/kdeglobals", "/hdesktop/settings.ini", "/gtk-3.0/settings.ini", "/gtk-4.0/settings.ini"}) {
+		struct stat info;
+		if (stat((std::string(g_get_user_config_dir()) + name).c_str(), &info) == 0)
+			files += std::to_string(info.st_mtim.tv_sec) + "." + std::to_string(info.st_mtim.tv_nsec);
+		files += ";";
+	}
+	if (files == sFiles)
+		return false;
+	const bool first = sFiles.empty();
+	sFiles = files;
+	const std::string now = ThemeSignature();
+	const bool changed = !first && now != sSeen;
+	sSeen = now;
+	if (changed) {
+		DebugLog("icon theme changed: %s\n", now.c_str());
+		gTheme.reset();
+		gIcons.clear();
+	}
+	return changed;
 }

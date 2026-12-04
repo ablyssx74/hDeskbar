@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "util.h"
+#include "wallpaper.h"
 
 Settings gSettings;
 std::function<void()> gOnSettingsChanged;
@@ -97,6 +98,7 @@ void LoadSettings()
 		color("accent", &gSettings.accent);
 		color("panel", &gSettings.panel);
 		flag("own_panel", &gSettings.ownPanel);
+		flag("follow_wallpaper", &gSettings.followWallpaper);
 		number("accent_opacity", &gSettings.accentOpacity);
 		number("panel_opacity", &gSettings.panelOpacity);
 		char* icon = g_key_file_get_string(file, "hdeskbar", "header_icon", nullptr);
@@ -120,6 +122,15 @@ void LoadSettings()
 
 void ApplyColors()
 {
+	// following the wallpaper, its color is the highlight and the panel its tint; the colors chosen stay for when it is off
+	Color wallpaper;
+	if (gSettings.followWallpaper) {
+		FollowWallpaper();
+		if (WallpaperColor(&wallpaper)) {
+			SetColors(wallpaper, false, wallpaper, gSettings.accentOpacity, gSettings.panelOpacity);
+			return;
+		}
+	}
 	SetColors(gSettings.accent, gSettings.ownPanel, gSettings.panel, gSettings.accentOpacity, gSettings.panelOpacity);
 }
 
@@ -147,6 +158,7 @@ void SaveSettings()
 	g_key_file_set_string(file, "hdeskbar", "accent", hex(gSettings.accent).c_str());
 	g_key_file_set_string(file, "hdeskbar", "panel", hex(gSettings.panel).c_str());
 	g_key_file_set_boolean(file, "hdeskbar", "own_panel", gSettings.ownPanel);
+	g_key_file_set_boolean(file, "hdeskbar", "follow_wallpaper", gSettings.followWallpaper);
 	g_key_file_set_double(file, "hdeskbar", "accent_opacity", gSettings.accentOpacity);
 	g_key_file_set_double(file, "hdeskbar", "panel_opacity", gSettings.panelOpacity);
 	g_key_file_set_string(file, "hdeskbar", "header_icon", gSettings.headerIcon.c_str());

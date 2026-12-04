@@ -44,12 +44,14 @@
 #include "shm.h"
 #include "menu.h"
 #include "settings.h"
+#include "spawn.h"
 #include "style.h"
 #include "toplevels.h"
 #include "tooltip.h"
 #include "tray.h"
 #include "util.h"
 #include "volume.h"
+#include "wallpaper.h"
 #include "wl.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -1213,9 +1215,9 @@ void ClickVolume(uint32_t button)
 		mixer.label = "Volume Mixer...";
 		mixer.action = []() {
 			if (g_find_program_in_path("pavucontrol") != nullptr)
-				RunCommand("pavucontrol");
+				RunDetached("pavucontrol");
 			else
-				RunCommand("systemsettings kcm_pulseaudio");
+				RunDetached("systemsettings kcm_pulseaudio");
 		};
 		items.push_back(mixer);
 		OpenMenuAt(std::move(items), gLayout.volume);
@@ -1689,6 +1691,21 @@ int main(int argc, char** argv)
 	gApp.cpu.Sample();
 	static long shownTime = -1;
 	gApp.wantedAt = g_get_monotonic_time() / 1000;
+	// the wallpaper's color, while it is followed, and the icon theme: looked at every two seconds
+	g_timeout_add(2000, [](gpointer) -> gboolean {
+		bool changed = false;
+		if (gSettings.followWallpaper && FollowWallpaper()) {
+			ApplyColors();
+			changed = true;
+		}
+		if (FollowIconTheme())
+			changed = true;
+		if (changed) {
+			Redraw();
+			SettingsRepaint();
+		}
+		return G_SOURCE_CONTINUE;
+	}, nullptr);
 	g_timeout_add(kRefreshMs, [](gpointer) -> gboolean {
 		UpdateReveal();
 		const long stamp = static_cast<long>(time(nullptr)) / (gSettings.clockSeconds ? 1 : 60);

@@ -18,4 +18,8 @@ IconRef MakeIconRef(cairo_surface_t* surface);
 // a path. extraDir is searched first (a StatusNotifierItem's IconThemePath). Pictures are kept for next time.
 IconRef CachedIcon(const std::string& name, int px, const std::string& extraDir = std::string());
 
+// Looks whether the icon theme in use (the desktop's, or the one chosen in hDesktop) has changed; true when it has, and
+// the pictures are then looked up anew.
+bool FollowIconTheme();
+
 #endif

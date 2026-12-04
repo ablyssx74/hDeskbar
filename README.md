@@ -25,6 +25,10 @@ The flags are for one run; the settings window keeps its choices in `~/.config/h
 be shown or left out ("Volume icon" among them), it checks GitHub for a newer version (a notification), program tabs can be left unexpanded, the clock can be 24-hour (13:49) and show seconds, the bar can be put in any of the six places, kept always on top or behind the windows (with auto-raise: it comes over them when the pointer is at its edge), or auto-hidden (an invisible strip at the edge of the screen, until the pointer is there), and the SnakeTracker color is chosen in a picker (a square, a hue strip, twenty presets; the panel
 is a light tint of it). A choice takes effect at once, even the place: the bar moves.
 
+**Starting at login.** "Start at login" (Settings, Behavior) keeps an entry in `~/.config/autostart`, which KDE Plasma, GNOME
+and XFCE read; Hyprland, Sway, niri and the like start programs from their own configuration. Programs started from the menu get a
+systemd scope of their own, so quitting or restarting hDeskbar leaves them running.
+
 **The menu.** A click on the header opens the menu, laid out like the Haiku Deskbar's leaf menu, and beside a bar at the side of the
 screen (to the left of one on the right, to the right of one on the left; below or above a bar along an edge): About, Find (the
 launcher of your desktop: KRunner, rofi, wofi, fuzzel...), Show tray icons (a check mark), Mount (the volumes: choosing one opens it, and

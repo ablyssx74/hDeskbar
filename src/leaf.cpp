@@ -25,6 +25,7 @@
 
 #include "apps.h"
 #include "settings.h"
+#include "spawn.h"
 #include "util.h"
 
 namespace {
@@ -63,10 +64,12 @@ void Run(const std::string& command)
 void OpenUri(const std::string& uri)
 {
 	GError* error = nullptr;
-	if (!g_app_info_launch_default_for_uri(uri.c_str(), nullptr, &error)) {
+	GAppLaunchContext* context = NewLaunchContext();
+	if (!g_app_info_launch_default_for_uri(uri.c_str(), context, &error)) {
 		WarnLog("cannot open %s: %s\n", uri.c_str(), error != nullptr ? error->message : "?");
 		g_clear_error(&error);
 	}
+	g_object_unref(context);
 }
 
 // ---- the applications used lately (the ones this menu started) ----
@@ -104,7 +107,10 @@ void RememberApplication(const std::string& id)
 void Launch(AppEntry* app)
 {
 	GError* error = nullptr;
-	if (!g_app_info_launch(G_APP_INFO(app->info), nullptr, nullptr, &error)) {
+	GAppLaunchContext* context = NewLaunchContext();
+	const bool started = g_app_info_launch(G_APP_INFO(app->info), nullptr, context, &error);
+	g_object_unref(context);
+	if (!started) {
 		WarnLog("cannot start %s: %s\n", app->name.c_str(), error != nullptr ? error->message : "?");
 		g_clear_error(&error);
 		return;
@@ -667,7 +673,7 @@ std::vector<MenuItem> LeafMenuItems()
 	finder.label = "Find...";
 	finder.iconName = "system-search";
 	finder.enabled = !find.empty();
-	finder.action = [find]() { Run(find); };
+	finder.action = [find]() { RunDetached(find); };
 	items.push_back(finder);
 
 	MenuItem tray;

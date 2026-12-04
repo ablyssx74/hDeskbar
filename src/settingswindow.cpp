@@ -24,8 +24,10 @@
 #include "scale.h"
 #include "shm.h"
 #include "style.h"
+#include "autostart.h"
 #include "colorwindow.h"
 #include "util.h"
+#include "wallpaper.h"
 #include "wl.h"
 
 namespace {
@@ -33,7 +35,7 @@ namespace {
 constexpr int kWidth = 380, kHeight = 340;
 
 enum Kind { kCheckTabs, kCheckTray, kCheckCpu, kCheckVolume, kCheck24, kCheckSeconds, kCheckTop, kCheckRaise, kCheckHide,
-	kCheckUpdates, kCheckExpand, kCheckOwnPanel, kPlace, kColor, kPanelColor, kAccentOpacity, kPanelOpacity, kBarWidth, kChooseIcon,
+	kCheckUpdates, kCheckExpand, kCheckOwnPanel, kCheckWallpaper, kCheckLogin, kPlace, kColor, kPanelColor, kAccentOpacity, kPanelOpacity, kBarWidth, kChooseIcon,
 	kDefaultIcon, kSize, kTab, kClose };
 
 struct Hit {
@@ -96,6 +98,7 @@ void MakeHits(Window* w)
 			w->hits.push_back({ left, 202, 200, 22, kCheckRaise, 0 });
 			w->hits.push_back({ left, 228, 200, 22, kCheckHide, 0 });
 			w->hits.push_back({ left, 254, 200, 22, kCheckUpdates, 0 });
+			w->hits.push_back({ left, 280, 200, 22, kCheckLogin, 0 });
 			break;
 		case 2:
 			w->hits.push_back({ left, 60, 100, 26, kColor, 0 });
@@ -103,6 +106,7 @@ void MakeHits(Window* w)
 			w->hits.push_back({ left, 160, 100, 26, kPanelColor, 0 });
 			w->hits.push_back({ left + 112, 160, 200, 26, kCheckOwnPanel, 0 });
 			w->hits.push_back({ kSliderX, 200, kSliderW, 20, kPanelOpacity, 0 });
+			w->hits.push_back({ left, 236, 260, 22, kCheckWallpaper, 0 });
 			break;
 		case 3:
 			w->hits.push_back({ left + 64, 62, 130, 26, kChooseIcon, 0 });
@@ -145,6 +149,8 @@ bool Checked(Kind kind)
 		case kCheckUpdates: return gSettings.checkForUpdates;
 		case kCheckExpand: return gSettings.expandTabs;
 		case kCheckOwnPanel: return !gSettings.ownPanel;
+		case kCheckWallpaper: return gSettings.followWallpaper && WallpaperColorsAvailable();
+		case kCheckLogin: return AutostartEnabled();
 		default: return false;
 	}
 }
@@ -163,7 +169,9 @@ const char* CheckLabel(Kind kind)
 		case kCheckHide: return "Auto-hide";
 		case kCheckUpdates: return "Check for updates";
 		case kCheckExpand: return "Expanding tabs";
+		case kCheckLogin: return "Start at login";
 		case kCheckOwnPanel: return "Match the highlight";
+		case kCheckWallpaper: return WallpaperColorsAvailable() ? "Follow the wallpaper's colors" : "Follow the wallpaper's colors (KDE)";
 		default: return "";
 	}
 }
@@ -289,6 +297,8 @@ void Paint(Window* w)
 				case kCheckHide:
 				case kCheckUpdates:
 				case kCheckOwnPanel:
+				case kCheckWallpaper:
+				case kCheckLogin:
 				case kCheckExpand: {
 					const double bx = hit.x, by = hit.y + (hit.h - 14) / 2;
 					RoundedRectPath(cr, bx, by, 14, 14, 3, 3, 3, 3);
@@ -331,7 +341,7 @@ void Paint(Window* w)
 					break;
 				}
 				case kColor:
-					DrawSwatch(cr, hit, gSettings.accent, gSettings.accentOpacity, hover);
+					DrawSwatch(cr, hit, kAccent, gSettings.accentOpacity, hover);
 					break;
 				case kPanelColor:
 					DrawSwatch(cr, hit, kPanel, gSettings.panelOpacity, hover);
@@ -489,6 +499,28 @@ void ChooseIcon()
 	}, new Waiting{ out });
 }
 
+// What there was before a color picker was opened: choosing a color ends the following of the wallpaper's, and cancelling brings
+// back what there was.
+std::function<void(bool)> RestoreOnCancel()
+{
+	const Color accent = gSettings.accent, panel = gSettings.panel;
+	const bool ownPanel = gSettings.ownPanel, follow = gSettings.followWallpaper;
+	return [accent, panel, ownPanel, follow](bool applied) {
+		if (applied)
+			return;
+		gSettings.accent = accent;
+		gSettings.panel = panel;
+		gSettings.ownPanel = ownPanel;
+		gSettings.followWallpaper = follow;
+		ApplyColors();
+		SaveSettings();
+		if (gOnSettingsChanged)
+			gOnSettingsChanged();
+		if (gWindow)
+			Paint(gWindow.get());
+	};
+}
+
 void ChangedBySlider()
 {
 	ApplyColors();
@@ -530,6 +562,12 @@ void OpenSettingsWindow()
 	xdg_toplevel_set_min_size(w->toplevel, kWidth, kHeight);
 	xdg_toplevel_set_max_size(w->toplevel, kWidth, kHeight);
 	wl_surface_commit(w->surface);
+}
+
+void SettingsRepaint()
+{
+	if (gWindow)
+		Paint(gWindow.get());
 }
 
 bool SettingsOwnsSurface(wl_surface* surface)
@@ -610,6 +648,15 @@ void SettingsPointerButton(uint32_t button, uint32_t state)
 			gSettings.ownPanel = !gSettings.ownPanel;
 			ApplyColors();
 			break;
+		case kCheckWallpaper:
+			if (!WallpaperColorsAvailable())
+				return;
+			gSettings.followWallpaper = !gSettings.followWallpaper;
+			ApplyColors();
+			break;
+		case kCheckLogin:
+			SetAutostart(!AutostartEnabled());
+			break;
 		case kPlace: gSettings.placement = kPlaces[hit.index].placement; break;
 		case kSize: gSettings.headerSize = kSizes[hit.index]; break;
 		case kDefaultIcon: gSettings.headerIcon.clear(); break;
@@ -617,9 +664,10 @@ void SettingsPointerButton(uint32_t button, uint32_t state)
 			ChooseIcon();
 			return;
 		case kColor:
-			OpenColorWindow("Highlight color", gSettings.accent, Color{ 70 / 255.0, 110 / 255.0, 200 / 255.0 },
+			OpenColorWindow("Highlight color", kAccent, Color{ 70 / 255.0, 110 / 255.0, 200 / 255.0 },
 				[](const Color& c) {
 					gSettings.accent = c;
+					gSettings.followWallpaper = false;
 					ApplyColors();
 					SaveSettings();
 					if (gOnSettingsChanged)
@@ -627,13 +675,14 @@ void SettingsPointerButton(uint32_t button, uint32_t state)
 					if (gWindow)
 						Paint(gWindow.get());
 				},
-				[](bool) {});
+				RestoreOnCancel());
 			return;
 		case kPanelColor:
 			OpenColorWindow("Background color", kPanel, Color{ 200 / 255.0, 203 / 255.0, 235 / 255.0 },
 				[](const Color& c) {
 					gSettings.panel = c;
 					gSettings.ownPanel = true;
+					gSettings.followWallpaper = false;
 					ApplyColors();
 					SaveSettings();
 					if (gOnSettingsChanged)
@@ -641,7 +690,7 @@ void SettingsPointerButton(uint32_t button, uint32_t state)
 					if (gWindow)
 						Paint(gWindow.get());
 				},
-				[](bool) {});
+				RestoreOnCancel());
 			return;
 		case kAccentOpacity:
 		case kPanelOpacity:

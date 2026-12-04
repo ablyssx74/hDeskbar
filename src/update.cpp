@@ -16,6 +16,7 @@
 
 #include "alert.h"
 #include "settings.h"
+#include "spawn.h"
 #include "util.h"
 
 namespace {
@@ -121,7 +122,7 @@ void StartUpdateChecker()
 				ShowAlert("Update Available", message + "\n\nYou are running " APP_VERSION ".", { "Later", "Open GitHub" },
 					[](int choice) {
 						if (choice == 1)
-							g_spawn_command_line_async((std::string("xdg-open ") + kRepositoryUrl).c_str(), nullptr);
+							RunDetached(std::string("xdg-open ") + kRepositoryUrl);
 					}, 1);
 			});
 			return G_SOURCE_REMOVE;

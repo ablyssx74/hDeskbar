@@ -30,6 +30,7 @@ struct Settings {
 	bool expandTabs = true;		// a vertical bar shows the windows of a program under its tab (off: the tab opens a list)
 	bool clock24 = false;		// 13:49 instead of 1:49 PM
 	Color accent = { 70 / 255.0, 110 / 255.0, 200 / 255.0 };		// the SnakeTracker color, the highlight
+	bool followWallpaper = true;			// the highlight and the panel take the wallpaper's color (KDE Plasma)
 	bool ownPanel = false;					// off: the panel is a light tint of the accent
 	Color panel = { 200 / 255.0, 203 / 255.0, 235 / 255.0 };	// the background of the bar and the menus
 	double accentOpacity = 1.0;				// 0.2 to 1
@@ -56,6 +57,7 @@ void ApplyColors();
 extern std::function<void()> gOnSettingsChanged;
 
 void OpenSettingsWindow();
+void SettingsRepaint();		// (if the window is open)
 bool SettingsOwnsSurface(wl_surface* surface);
 void SettingsPointerEnter(double x, double y);
 void SettingsPointerLeave();
