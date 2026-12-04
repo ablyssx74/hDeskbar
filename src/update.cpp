@@ -7,6 +7,7 @@
 
 #include <curl/curl.h>
 #include <gio/gio.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -73,6 +74,40 @@ void SendNotification(const std::string& title, const std::string& body, std::fu
 	g_object_unref(bus);
 }
 
+// The update window (linux/update_window.cpp, a program of its own, in Qt): what changed, the download with its checksum,
+// the install. It is under build/ in a source tree, in ../lib/hdeskbar once installed. False when it is not there.
+bool StartUpdateWindow(const std::string& remote)
+{
+	int a = 0, b = 0, c = 0;
+	const char* digits = remote.c_str();
+	while (*digits != '\0' && !g_ascii_isdigit(*digits))
+		digits++;
+	if (sscanf(digits, "%d.%d.%d", &a, &b, &c) != 3)
+		return false;
+	const std::string version = std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c);
+	char* number = g_file_read_link("/proc/self/exe", nullptr);
+	if (number == nullptr)
+		return false;
+	char* here = g_path_get_dirname(number);
+	g_free(number);
+	const std::string folder = here;
+	g_free(here);
+	const char* running = APP_VERSION;
+	while (*running != '\0' && !g_ascii_isdigit(*running))
+		running++;
+	for (const std::string& program : {folder + "/build/hdeskbar-update", folder + "/../lib/hdeskbar/hdeskbar-update"}) {
+		if (!g_file_test(program.c_str(), G_FILE_TEST_IS_EXECUTABLE))
+			continue;
+		char* quoted = g_shell_quote(program.c_str());
+		// (in a scope of its own, so that restarting hDeskbar from it does not end it)
+		RunDetached(std::string(quoted) + " --name hDeskbar --repo ablyssx74/hDeskbar --package hdeskbar-git --tag v" + version
+			+ " --version " + version + " --running " + running + " --pid " + std::to_string(getpid()));
+		g_free(quoted);
+		return true;
+	}
+	return false;
+}
+
 }	// namespace
 
 void StartUpdateChecker()
@@ -110,11 +145,14 @@ void StartUpdateChecker()
 			DebugLog("update check: up to date\n");
 			return;
 		}
-		auto* text = new std::string("A newer version of hDeskbar is available! (" + remote + ")");
 		g_idle_add([](gpointer data) -> gboolean {
-			auto* text = static_cast<std::string*>(data);
-			const std::string message = *text;
-			delete text;
+			auto* newer = static_cast<std::string*>(data);
+			const std::string remote = *newer;
+			delete newer;
+			if (StartUpdateWindow(remote))
+				return G_SOURCE_REMOVE;
+			// without the window: a notification, or an alert where none can be shown
+			const std::string message = "A newer version of hDeskbar is available! (" + remote + ")";
 			SendNotification("Update Available", message, [message](bool shown) {
 				DebugLog("update notification %s\n", shown ? "shown" : "failed, showing an alert");
 				if (shown)
@@ -126,6 +164,6 @@ void StartUpdateChecker()
 					}, 1);
 			});
 			return G_SOURCE_REMOVE;
-		}, text);
+		}, new std::string(remote));
 	}).detach();
 }

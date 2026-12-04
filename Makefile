@@ -31,7 +31,15 @@ LIBS      = $(shell pkg-config --libs $(PKGS)) -pthread
 SOURCES = $(wildcard src/*.cpp)
 OBJECTS = $(patsubst src/%.cpp,$(GEN_DIR)/%.o,$(SOURCES))
 
-all: $(TARGET)
+# The update window, a program of its own in Qt (left out where Qt 6 is not installed: a new version is then only announced).
+UPDATE_WINDOW = $(GEN_DIR)/hdeskbar-update
+QT_PKGS = Qt6Widgets Qt6Network
+HAVE_QT := $(shell pkg-config --exists $(QT_PKGS) && echo yes)
+
+all: $(TARGET) $(if $(HAVE_QT),$(UPDATE_WINDOW))
+
+$(UPDATE_WINDOW): linux/update_window.cpp | $(GEN_DIR)
+	$(CXX) $(CXXFLAGS) -fPIC $$(pkg-config --cflags $(QT_PKGS)) $< -o $@ $(LDFLAGS) $$(pkg-config --libs $(QT_PKGS))
 
 $(GEN_DIR):
 	mkdir -p $@
@@ -62,8 +70,9 @@ $(GEN_DIR)/%.o: src/%.cpp $(PROTO_HEADERS) $(GEN_DIR)/icon-data.h $(GEN_DIR)/abo
 $(TARGET): $(OBJECTS) $(PROTO_OBJECTS)
 	$(CXX) -o $@ $^ $(LIBS)
 
-install: $(TARGET)
+install: all
 	install -Dm755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/hdeskbar
+	$(if $(HAVE_QT),install -Dm755 $(UPDATE_WINDOW) $(DESTDIR)$(PREFIX)/lib/hdeskbar/hdeskbar-update)
 	sed 's|@BINDIR@|$(PREFIX)/bin|g' data/hdeskbar.desktop.in > $(GEN_DIR)/hdeskbar.desktop
 	install -Dm644 $(GEN_DIR)/hdeskbar.desktop $(DESTDIR)$(PREFIX)/share/applications/hdeskbar.desktop
 	install -Dm644 data/snaketracker.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/hdeskbar.svg

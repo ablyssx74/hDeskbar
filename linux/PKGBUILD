@@ -7,7 +7,7 @@ pkgdesc="The SnakeTracker Deskbar for Wayland (KDE Plasma, Hyprland, Sway, niri,
 arch=('x86_64' 'aarch64')
 url="https://github.com/ablyssx74/hDeskbar"
 license=('MIT')
-depends=('wayland' 'cairo' 'pango' 'librsvg' 'gdk-pixbuf2' 'glib2' 'libpulse' 'curl')
+depends=('wayland' 'cairo' 'pango' 'librsvg' 'gdk-pixbuf2' 'glib2' 'libpulse' 'curl' 'qt6-base')
 makedepends=('git')
 optdepends=('pavucontrol: mixer opened from the volume icon'
             'power-profiles-daemon: "Power saving" toggle in the CPU menu')
