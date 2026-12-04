@@ -40,6 +40,7 @@
 #include "leaf.h"
 #include "loop.h"
 #include "scale.h"
+#include "screen.h"
 #include "update.h"
 #include "shm.h"
 #include "menu.h"
@@ -1176,12 +1177,31 @@ void RunCommand(const char* command)
 	}
 }
 
+// Where a place on the bar is on the screen: the bar hangs in a corner or along an edge of it, so its own place follows from
+// that. (A panel of the desktop's own on the same edge, which pushes the bar inwards, is not seen.) Without word of the screen,
+// the place on the bar.
+void ScreenPoint(const Rect& r, int& x, int& y)
+{
+	x = static_cast<int>(r.x + r.w / 2);
+	y = static_cast<int>(r.y + r.h / 2);
+	const ScreenArea screen = ScreenOfSurface();
+	if (screen.width <= 0 || screen.height <= 0)
+		return;
+	x += screen.x;
+	y += screen.y;
+	if (IsVertical(gSettings.placement) && FlushRight())
+		x += screen.width - gApp.width;
+	if (BarIsAtBottom())
+		y += screen.height - gApp.height;
+}
+
 // A click on a tray icon. The menu of a program that describes one (dbusmenu) is drawn here, in the look of the other menus; a
 // program that has none is asked for its own.
 void ClickCell(TrayCell* cell, uint32_t button)
 {
 	TrayItem* item = cell->item;
-	const int x = static_cast<int>(cell->cell.x), y = static_cast<int>(cell->cell.y);
+	int x = 0, y = 0;
+	ScreenPoint(cell->cell, x, y);		// (the program is told where on the screen it was clicked)
 	const bool hasMenu = gTray.HasMenu(item);
 	if (button == BTN_RIGHT || (button == BTN_LEFT && item->itemIsMenu)) {
 		if (hasMenu) {
@@ -1399,6 +1419,7 @@ void RegistryGlobal(void*, wl_registry* registry, uint32_t name, const char* int
 {
 	if (ScaleBindGlobal(registry, name, interface))
 		return;
+	ScreenBindGlobal(registry, name, interface, version);
 	if (strcmp(interface, wl_compositor_interface.name) == 0)
 		gApp.compositor = static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
 	else if (strcmp(interface, wl_shm_interface.name) == 0)
@@ -1661,6 +1682,7 @@ int main(int argc, char** argv)
 	gWl.screenHeight = gApp.outputHeight;
 	gApp.surface = wl_compositor_create_surface(gApp.compositor);
 	ScaleTrackSurface(gApp.surface);
+	ScreenTrackSurface(gApp.surface);
 	gWl.barSurface = gApp.surface;
 	gApp.layerSurface = zwlr_layer_shell_v1_get_layer_surface(gApp.layerShell, gApp.surface, nullptr,
 		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "hdeskbar");
