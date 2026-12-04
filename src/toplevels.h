@@ -51,6 +51,7 @@ struct Toplevel {
 class ToplevelManager {
 public:
     std::function<void()> onChanged;
+    std::function<void(const Toplevel*)> onRemoving;   // told at once, before the window is freed
 
     bool Available() const { return fBackend != kNone; }
     const char* BackendName() const {
@@ -161,6 +162,7 @@ private:
             if (it->get() == t) {
                 if (t->wlr) zwlr_foreign_toplevel_handle_v1_destroy(t->wlr);
                 if (t->plasma) org_kde_plasma_window_destroy(t->plasma);
+                if (onRemoving) onRemoving(t);
                 fWindows.erase(it);
                 break;
             }

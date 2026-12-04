@@ -55,6 +55,7 @@ static const char* kWatcherXml =
 class SystemTray {
 public:
     std::function<void()> onChanged;
+    std::function<void(const TrayItem*)> onRemoving;   // told at once, before the item is freed
 
     void Init() {
         GError* err = nullptr;
@@ -297,6 +298,7 @@ private:
                 if (raw->signalSub) g_dbus_connection_signal_unsubscribe(fBus, raw->signalSub);
                 if (raw->refreshTimer) g_source_remove(raw->refreshTimer);
                 guint watch = raw->nameWatch;
+                if (onRemoving) onRemoving(raw);
                 fItems.erase(it);
                 // Unwatching from inside the vanished callback is fine but
                 // must happen after we're done touching the item.
@@ -417,7 +419,9 @@ private:
             }
             if (tip) g_variant_unref(tip);
         }
-        if (it->title.empty()) it->title = it->id;
+        // (an old kind of tray icon, a Windows program's under Wine for one, comes with no name and its window's number
+        // for an id: better no tooltip than the number)
+        if (it->title.empty() && it->id.find_first_not_of("0123456789") != std::string::npos) it->title = it->id;
         it->loaded = true;
         it->revision++;
         Changed();

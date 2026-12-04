@@ -843,6 +843,23 @@ void Redraw()
 	});
 }
 
+// A tray icon or a window is going away. The picture on screen is only drawn anew a little later, and until then the pointer
+// and the tooltips go by what was drawn: it must not keep what is about to be freed.
+void ForgetTrayItem(const TrayItem* item)
+{
+	std::erase_if(gLayout.cells, [item](const TrayCell& cell) { return cell.item == item; });
+}
+
+void ForgetWindow(const Toplevel* window)
+{
+	std::erase_if(gLayout.rows, [window](const RowRect& row) { return row.window == window; });
+	for (Team& team : gLayout.teams) {
+		std::erase(team.windows, window);
+		if (team.latest == window)
+			team.latest = nullptr;
+	}
+}
+
 // ---- the pointer ----
 
 TrayCell* CellAt(double x, double y)
@@ -1019,7 +1036,7 @@ TipTarget TipAt(double x, double y)
 	}
 	for (const TrayCell& cell : gLayout.cells) {
 		if (cell.cell.Contains(x, y)) {
-			const std::string& name = cell.item->title.empty() ? cell.item->id : cell.item->title;
+			const std::string& name = cell.item->title;		// (none: no tooltip, see ApplyProperties())
 			return done("cell:" + cell.item->service + cell.item->path, name, cell.cell);
 		}
 	}
@@ -1592,6 +1609,7 @@ void SettingsChanged()
 	}
 	if (gSettings.showTray && !gTrayStarted) {
 		gTrayStarted = true;
+		gTray.onRemoving = ForgetTrayItem;
 		gTray.onChanged = []() { Redraw(); };
 		gTray.Init();
 	}
@@ -1665,6 +1683,7 @@ int main(int argc, char** argv)
 
 	wl_display_roundtrip(gApp.display);		// (the seat and the output tell what they have)
 	gApps = new AppDatabase();
+	gToplevels.onRemoving = ForgetWindow;
 	gToplevels.onChanged = []() {
 		DebugLog("the window list changed: %d windows\n", static_cast<int>(gToplevels.Windows().size()));
 		Redraw();
@@ -1698,6 +1717,7 @@ int main(int argc, char** argv)
 	ScaleOnChanged([]() { Redraw(); });
 	if (gSettings.showTray) {
 		gTrayStarted = true;
+		gTray.onRemoving = ForgetTrayItem;
 		gTray.onChanged = []() { Redraw(); };
 		gTray.Init();
 	}
