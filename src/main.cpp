@@ -105,6 +105,8 @@ struct App {
 	bool configured = false;
 	// where the bar is out of the way: behind the windows, or shrunk to a line at the edge of the screen
 	bool revealed = true, hidden = false, onBar = false, onTrigger = false;
+	// hDesktop shows the taskbar of one of its themes (XP, 11, QNX) in place of this bar: this one is left out, see ShellThemeActive()
+	bool themed = false, inputOff = false;
 	gint64 wantedAt = 0;
 	uint32_t anchor = 0;
 	wl_surface* triggerSurface = nullptr;			// a line at the screen's edge that brings a bar back from behind the windows
@@ -802,6 +804,25 @@ void SyncTrigger();
 
 void Present()
 {
+	if (gApp.themed) {
+		// nothing to see, and the pointer goes through to what is behind
+		wl_buffer* empty = NewShmBuffer(gApp.width, gApp.height, [](cairo_t* cr) {
+			cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+			cairo_paint(cr);
+		});
+		wl_region* none = wl_compositor_create_region(gApp.compositor);
+		wl_surface_set_input_region(gApp.surface, none);
+		wl_region_destroy(none);
+		gApp.inputOff = true;
+		if (empty != nullptr)
+			AttachBuffer(gApp.surface, empty, gApp.width, gApp.height);
+		wl_surface_commit(gApp.surface);
+		return;
+	}
+	if (gApp.inputOff) {
+		wl_surface_set_input_region(gApp.surface, nullptr);		// (the whole bar takes the pointer again)
+		gApp.inputOff = false;
+	}
 	if (gApp.hidden) {
 		// shrunk to a line along the edge, with nothing to see (but there to touch)
 		wl_buffer* line = NewShmBuffer(gApp.width, gApp.height, [](cairo_t* cr) {
@@ -1480,11 +1501,38 @@ constexpr int kStrip = 3;		// a hidden bar: this many pixels at the edge of the 
 
 // Where the bar is: its layer (above the windows, or behind them unless it has been brought over them), its size (a line when it
 // is hidden), and the room it keeps clear.
+// hDesktop's theme (XP, 11 or QNX) has a taskbar of its own, and says so while it shows it: a file in the runtime folder that holds
+// the process number of hDesktop. The bar is hidden then, and comes back when the file is gone, or hDesktop is (it may have been
+// stopped without removing it).
+bool ShellThemeActive()
+{
+	const char* runtime = g_getenv("XDG_RUNTIME_DIR");
+	if (runtime == nullptr)
+		return false;
+	gchar* contents = nullptr;
+	gchar* path = g_build_filename(runtime, "hdesktop-shell-theme", nullptr);
+	const bool read = g_file_get_contents(path, &contents, nullptr, nullptr);
+	g_free(path);
+	if (!read)
+		return false;
+	const long pid = strtol(contents, nullptr, 10);
+	g_free(contents);
+	if (pid <= 0)
+		return false;
+	gchar* name = nullptr;
+	gchar* commPath = g_strdup_printf("/proc/%ld/comm", pid);
+	const bool running = g_file_get_contents(commPath, &name, nullptr, nullptr);
+	g_free(commPath);
+	const bool isDesktop = running && strncmp(name, "hdesktop", 8) == 0;
+	g_free(name);
+	return isDesktop;
+}
+
 void ApplyVisibility()
 {
 	const bool vertical = IsVertical(gSettings.placement);
 	const bool hidden = gSettings.autoHide && !gApp.revealed;
-	const bool raised = gSettings.alwaysOnTop || (gSettings.autoRaise && gApp.revealed);
+	const bool raised = !gApp.themed && (gSettings.alwaysOnTop || (gSettings.autoRaise && gApp.revealed));
 	if (zwlr_layer_surface_v1_get_version(gApp.layerSurface) >= 2)
 		zwlr_layer_surface_v1_set_layer(gApp.layerSurface, raised ? ZWLR_LAYER_SHELL_V1_LAYER_TOP : ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
 	gApp.hidden = hidden;
@@ -1496,7 +1544,7 @@ void ApplyVisibility()
 		zwlr_layer_surface_v1_set_size(gApp.layerSurface, 0, gApp.height);
 	}
 	// (a horizontal bar keeps windows clear of itself, if it stays where it is; a vertical one is not a full edge, so it reserves nothing yet)
-	const bool keepsClear = !vertical && gSettings.alwaysOnTop && !gSettings.autoHide;
+	const bool keepsClear = !vertical && gSettings.alwaysOnTop && !gSettings.autoHide && !gApp.themed;
 	zwlr_layer_surface_v1_set_exclusive_zone(gApp.layerSurface, keepsClear ? HorizontalHeight() : 0);
 	wl_surface_commit(gApp.surface);
 }
@@ -1521,7 +1569,7 @@ const zwlr_layer_surface_v1_listener kTriggerListener = { TriggerConfigure, [](v
 
 void SyncTrigger()
 {
-	const bool wanted = gSettings.autoRaise && !gSettings.alwaysOnTop && gApp.layerShell != nullptr;
+	const bool wanted = gSettings.autoRaise && !gSettings.alwaysOnTop && gApp.layerShell != nullptr && !gApp.themed;
 	if (!wanted) {
 		if (gApp.triggerSurface != nullptr) {
 			zwlr_layer_surface_v1_destroy(gApp.triggerLayer);
@@ -1546,6 +1594,24 @@ void SyncTrigger()
 	zwlr_layer_surface_v1_set_anchor(gApp.triggerLayer, gApp.anchor);
 	zwlr_layer_surface_v1_set_size(gApp.triggerLayer, vertical ? 1 : 0, vertical ? gApp.height : 1);
 	wl_surface_commit(gApp.triggerSurface);
+}
+
+// A theme of hDesktop's has come or gone: the bar goes away, or is back.
+void CheckShellTheme()
+{
+	const bool themed = ShellThemeActive();
+	if (themed == gApp.themed)
+		return;
+	gApp.themed = themed;
+	if (themed) {
+		CloseMenus();
+		gApp.onBar = false;
+	}
+	gApp.revealed = true;
+	gApp.wantedAt = g_get_monotonic_time() / 1000;
+	ApplyVisibility();
+	SyncTrigger();
+	Redraw();
 }
 
 // The bar comes out when the pointer is at it (or a menu of it is open), and goes away again a little after the pointer has left.
@@ -1629,6 +1695,7 @@ void SettingsChanged()
 int main(int argc, char** argv)
 {
 	LoadSettings();
+	gApp.themed = ShellThemeActive();
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--placement") == 0 && i + 1 < argc) {
 			if (!ParsePlacement(argv[++i], &gSettings.placement)) {
@@ -1749,6 +1816,7 @@ int main(int argc, char** argv)
 		return G_SOURCE_CONTINUE;
 	}, nullptr);
 	g_timeout_add(kRefreshMs, [](gpointer) -> gboolean {
+		CheckShellTheme();
 		UpdateReveal();
 		const long stamp = static_cast<long>(time(nullptr)) / (gSettings.clockSeconds ? 1 : 60);
 		if (gSettings.showCpu) {
