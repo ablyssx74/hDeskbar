@@ -200,7 +200,11 @@ private:
 std::string IconForExecutable(const std::string& exe)
 {
 	AppEntry* entry = (exe.empty() || gApps == nullptr) ? nullptr : gApps->ResolveExecutable(AppDatabase::Basename(exe));
-	return entry != nullptr ? entry->iconName : "application-x-executable";
+	if (entry != nullptr) {
+		const std::string chosen = ChosenIconFor(entry->id, std::string());
+		return chosen.empty() ? entry->iconName : chosen;
+	}
+	return "application-x-executable";
 }
 
 // Programs the session depends on: no "Quit" for them in the list.

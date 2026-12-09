@@ -559,3 +559,58 @@ bool FollowIconTheme()
 	}
 	return changed;
 }
+
+// ---- the icons chosen in hDesktop ("Choose Icon...": program -> picture, in settings.ini under [Dock] custom_icons) ----
+
+namespace {
+std::map<std::string, std::string> gChosen;
+std::string gChosenStamp;
+}
+
+std::string ChosenIconFor(const std::string& desktopId, const std::string& appId)
+{
+	for (const std::string& name : {desktopId, appId}) {
+		if (name.empty())
+			continue;
+		auto it = gChosen.find(name);
+		if (it != gChosen.end())
+			return it->second;
+	}
+	return std::string();
+}
+
+bool FollowChosenIcons()
+{
+	struct stat info;
+	const std::string path = std::string(g_get_user_config_dir()) + "/hdesktop/settings.ini";
+	std::string stamp = "none";
+	if (stat(path.c_str(), &info) == 0)
+		stamp = std::to_string(info.st_mtim.tv_sec) + "." + std::to_string(info.st_mtim.tv_nsec) + "." + std::to_string(info.st_size);
+	if (stamp == gChosenStamp)
+		return false;
+	const bool first = gChosenStamp.empty();
+	gChosenStamp = stamp;
+	std::map<std::string, std::string> now;
+	GKeyFile* kf = g_key_file_new();
+	if (g_key_file_load_from_file(kf, path.c_str(), G_KEY_FILE_NONE, nullptr)) {
+		gsize count = 0;
+		gchar** list = g_key_file_get_string_list(kf, "Dock", "custom_icons", &count, nullptr);
+		for (gsize i = 0; list != nullptr && i < count; i++) {
+			const std::string pair = list[i];
+			const size_t bar = pair.find('|');
+			if (bar != std::string::npos && bar > 0)
+				now[pair.substr(0, bar)] = pair.substr(bar + 1);
+		}
+		g_strfreev(list);
+	}
+	g_key_file_free(kf);
+	// (a picture written anew under the same name has to be read again)
+	const bool changed = now != gChosen || !first;
+	gChosen = now;
+	if (changed && !first) {
+		DebugLog("chosen icons changed\n");
+		gIcons.clear();
+		return true;
+	}
+	return false;
+}

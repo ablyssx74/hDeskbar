@@ -122,7 +122,9 @@ MenuItem ApplicationItem(AppEntry* app)
 {
 	MenuItem child;
 	child.label = app->name;
-	child.iconName = app->iconName;
+	child.iconName = ChosenIconFor(app->id, std::string());
+	if (child.iconName.empty())
+		child.iconName = app->iconName;
 	child.action = [app]() { Launch(app); };
 	return child;
 }

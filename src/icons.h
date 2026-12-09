@@ -22,4 +22,10 @@ IconRef CachedIcon(const std::string& name, int px, const std::string& extraDir 
 // the pictures are then looked up anew.
 bool FollowIconTheme();
 
+// The picture hDesktop's "Choose Icon..." set for a program (its desktop file id, else its app_id), or "" for none.
+std::string ChosenIconFor(const std::string& desktopId, const std::string& appId);
+
+// Looks whether hDesktop's chosen icons have changed; true when they have.
+bool FollowChosenIcons();
+
 #endif

@@ -164,7 +164,9 @@ std::vector<Team> BuildTeams()
 			Team team;
 			team.key = key;
 			team.name = app != nullptr ? app->name : Capitalized(window->appId.empty() ? window->title : window->appId);
-			team.iconName = !window->themedIcon.empty() ? window->themedIcon : (app != nullptr ? app->iconName : window->appId);
+			team.iconName = ChosenIconFor(app != nullptr ? app->id : std::string(), window->appId);
+			if (team.iconName.empty())
+				team.iconName = !window->themedIcon.empty() ? window->themedIcon : (app != nullptr ? app->iconName : window->appId);
 			team.collapsed = gCollapsed[key];
 			at[key] = teams.size();
 			teams.push_back(team);
@@ -1813,6 +1815,12 @@ int main(int argc, char** argv)
 			Redraw();
 			SettingsRepaint();
 		}
+		return G_SOURCE_CONTINUE;
+	}, nullptr);
+	FollowChosenIcons();
+	g_timeout_add(500, [](gpointer) -> gboolean {
+		if (FollowChosenIcons())
+			Redraw();
 		return G_SOURCE_CONTINUE;
 	}, nullptr);
 	g_timeout_add(kRefreshMs, [](gpointer) -> gboolean {
