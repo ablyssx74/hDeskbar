@@ -7,6 +7,7 @@
 
 #include <curl/curl.h>
 #include <gio/gio.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -22,7 +23,7 @@
 
 namespace {
 
-const char* const kVersionUrl = "https://raw.githubusercontent.com/ablyssx74/hDeskbar/refs/heads/main/VERSION";
+const char* const kReleasesUrl = "https://api.github.com/repos/ablyssx74/hDeskbar/releases?per_page=100";
 const char* const kRepositoryUrl = "https://github.com/ablyssx74/hDeskbar";
 
 size_t WriteCallback(void* contents, size_t size, size_t count, void* user)
@@ -108,6 +109,32 @@ bool StartUpdateWindow(const std::string& remote)
 	return false;
 }
 
+// The newest version that has a package of this program for this machine, as "v1.2.3", from GitHub's list of releases;
+// empty when none has one. (The VERSION file also counts releases made only for other systems.)
+std::string NewestLinuxRelease(const std::string& releases)
+{
+	struct utsname machine;
+	if (uname(&machine) != 0) return std::string();
+	const std::string start = "/hdeskbar-git-", end = std::string("-") + machine.machine + ".pkg.tar.zst";
+	std::string newest;
+	int best = 0;
+	for (size_t at = releases.find(start); at != std::string::npos; at = releases.find(start, at + 1)) {
+		const size_t name = at + start.size(), quote = releases.find('"', name);
+		if (quote == std::string::npos) break;
+		// (the end of a download address: the name, then the closing quote)
+		const std::string rest = releases.substr(name, quote - name);
+		if (rest.size() < end.size() || rest.compare(rest.size() - end.size(), end.size(), end) != 0
+			|| rest.find_first_of("/ \\") != std::string::npos) continue;
+		int a = 0, b = 0, c = 0;
+		if (sscanf(rest.c_str(), "%d.%d.%d", &a, &b, &c) != 3) continue;
+		const int number = a * 1000000 + b * 1000 + c;
+		if (number <= best) continue;
+		best = number;
+		newest = "v" + std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c);
+	}
+	return newest;
+}
+
 }	// namespace
 
 void StartUpdateChecker()
@@ -122,7 +149,7 @@ void StartUpdateChecker()
 			return;
 		const char* url = getenv("HDESKBAR_UPDATE_URL");		// (for testing)
 		std::string buffer;
-		curl_easy_setopt(curl, CURLOPT_URL, url != nullptr ? url : kVersionUrl);
+		curl_easy_setopt(curl, CURLOPT_URL, url != nullptr ? url : kReleasesUrl);
 		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
 		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
 		curl_easy_setopt(curl, CURLOPT_USERAGENT, "hdeskbar/1.0");
@@ -137,9 +164,7 @@ void StartUpdateChecker()
 			DebugLog("update check failed: %s (HTTP %ld)\n", curl_easy_strerror(result), status);
 			return;
 		}
-		char* trimmed = g_strstrip(g_strdup(buffer.c_str()));
-		const std::string remote = trimmed;
-		g_free(trimmed);
+		const std::string remote = NewestLinuxRelease(buffer);
 		DebugLog("update check: local %s, remote %s\n", APP_VERSION, remote.c_str());
 		if (remote.empty() || FlattenVersion(remote.c_str()) <= FlattenVersion(APP_VERSION)) {
 			DebugLog("update check: up to date\n");
